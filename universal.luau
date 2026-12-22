@@ -61,12 +61,20 @@ local function getLib()
 	local src, last
 	for _, url in ipairs(LibURLs) do
 		local ok, body = pcall(function() return game:HttpGet(url) end)
-		if ok and type(body) == "string" and #body > 500 then src = body break end
+		if ok and type(body) == "string" and #body > 500 then 
+			src = body 
+			break 
+		end
 		last = body
 	end
-	if not src then error("library download failed: " .. tostring(last)) end
+	if not src then 
+		error("library download failed: " .. tostring(last)) 
+	end
+	
+	-- Fix CoreGui reference for executor compatibility
 	src = src:gsub("game%s*:%s*GetService%s*%(%s*['\"]CoreGui['\"]%s*%)", "(__U_HOST())")
 	src = src:gsub("game%.CoreGui", "(__U_HOST())")
+	
 	local fn, err = loadstring(src)
 	if not fn then error("library compile: " .. tostring(err)) end
 	Kavo = fn()
@@ -170,7 +178,7 @@ loop("invis", function()
 end)
 
 loop("antivoid", function()
-	if not S.antiVoid then stopLoop("antivoid") return end
+	if not S.antiVoid then stopLoop("antiVoid") return end
 	local _, r = me()
 	if not r then return end
 	if r.Position.Y > -20 then
@@ -247,7 +255,7 @@ local function setFullbright(on)
 	elseif brightSaved then
 		Light.Brightness, Light.ClockTime = brightSaved.Brightness, brightSaved.ClockTime
 		Light.Ambient, Light.OutdoorAmbient = brightSaved.Ambient, brightSaved.OutdoorAmbient
-		Light.FogEnd, Light.ExposureCompensation = brightSaved.FogEnd, brightSaved.Exposure
+		Light.FogEnd, Light.ExposureCompensation = brightSaved.FogEnd, brightSaved.ExposureCompensation
 		brightSaved = nil
 	end
 end
@@ -360,6 +368,8 @@ end
 local function buildMenu(theme)
 	killMenus()
 	local before = snapshot()
+	
+	-- Ensure library is loaded before creating UI
 	local Library = getLib()
 	local Window = Library.CreateLib("Universal", theme)
 
@@ -379,274 +389,29 @@ local function buildMenu(theme)
 	end))
 	stateSec:NewToggle("Invisible", "Local only", safe(function(v) S.invis = v if v then loop("invis", function() end) end end))
 	stateSec:NewToggle("Infinite jump", "", safe(function(v) S.infJump = v end))
-	stateSec:NewToggle("Fullbright", "", safe(function(v) S.fullbright = v setFullbright(v) end))
-	stateSec:NewToggle("Anti-void", "Tp back if you fall", safe(function(v) S.antiVoid = v if v then loop("antivoid", function() end) end end))
-	local utilSec = selfTab:NewSection("Utility")
-	utilSec:NewButton("Reset character", "", safe(function()
-		local h = me()
-		if h then h.Health = 0 end
-	end))
-	utilSec:NewButton("Rejoin", "Same server", safe(function() TpSvc:Teleport(game.PlaceId) end))
-	utilSec:NewButton("Server hop", "Random other server", safe(hop))
-
-	-- MOVEMENT
-	local flyTab = Window:NewTab("Movement")
-	local flySec = flyTab:NewSection("Fly")
-	flySec:NewToggle("Fly", "Joystick + ascend/descend", safe(function(v) S.fly = v if v then loop("fly", function() end) end end))
-	flySec:NewSlider("Fly speed", "10 – 400", 10, 400, safe(function(v) S.flySpeed = v end))
-	flySec:NewToggle("Ascend", "Hold concept: toggle", safe(function(v) S.up = v end))
-	flySec:NewToggle("Descend", "", safe(function(v) S.down = v end))
-	local tpSec = flyTab:NewSection("Teleport")
-	tpSec:NewToggle("Click teleport", "Tap ground to move", safe(function(v) S.clickTp = v end))
-
-	-- PLAYERS
-	local pTab = Window:NewTab("Players")
-	local pSec = pTab:NewSection("Online")
-	local count = 0
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= LP then
-			count = count + 1
-			pSec:NewButton(p.DisplayName, p.Name, safe(function()
-				say(tpToPlayer(p) and ("-> " .. p.Name) or "no character")
-			end))
-		end
-	end
-	if count == 0 then pSec:NewLabel("nobody else here") end
-
-	-- WAYPOINTS
-	local wTab = Window:NewTab("Waypoints")
-	local wSec = wTab:NewSection("Save")
-	wSec:NewTextBox("Name", "Saves current position", safe(function(name)
-		if (name or "") == "" then say("need a name") return end
-		local _, r = me()
-		if not r then say("no character") return end
-		say(saveWp(name, r.Position) and ("saved " .. name) or "no writefile")
-	end))
-	local goSec = wTab:NewSection("Go to")
-	local wps = loadWps()
-	local wpCount = 0
-	for name, v in pairs(wps) do
-		wpCount = wpCount + 1
-		goSec:NewButton(name, "Teleport", safe(function()
-			say(tpTo(Vector3.new(v.x, v.y, v.z)) and ("to " .. name) or "no character")
-		end))
-		goSec:NewButton("delete " .. name, "", safe(function() delWp(name) say("deleted " .. name) end))
-	end
-	if wpCount == 0 then
-		goSec:NewLabel(wpPath() and "none saved yet" or "no writefile on this executor")
-	end
-	wSec:NewButton("Spawn point", "Vanilla spawn", safe(function()
-		local sp = workspace:FindFirstChildOfClass("SpawnLocation")
-		say(sp and tpTo(sp.Position + Vector3.new(0, 5, 0)) and "to spawn" or "no spawn")
-	end))
-
-	-- TOOLS / STATS
-	local tTab = Window:NewTab("Tools")
-	local tSec = tTab:NewSection("Give")
-	tSec:NewTextBox("Tool name", "Partial match, any container", safe(function(name)
-		local n, err = giveToolByName(name)
-		say(n > 0 and ("gave " .. n) or ("give: " .. tostring(err)))
-	end))
-	tSec:NewTextBox("Asset id", "InsertService", safe(function(id)
-		local n = tonumber(id)
-		if not n then say("need a number") return end
-		local ok, asset = pcall(function() return Ins:LoadAsset(n) end)
-		if not ok or not asset then say("load failed") return end
-		local gave = 0
-		for _, d in ipairs(asset:GetChildren()) do
-			if d:IsA("Tool") or d:IsA("HopperBin") then
-				if pcall(function() d.Parent = LP.Backpack end) then gave = gave + 1 end
-			end
-		end
-		asset:Destroy()
-		say("gave " .. gave)
-	end))
-
-	local sTab = Window:NewTab("Stats")
-	local sSec = sTab:NewSection("Leaderboard (local)")
-	local ls = LP:FindFirstChild("leaderstats")
-	local statCount = 0
-	if ls then
-		for _, st in ipairs(ls:GetChildren()) do
-			statCount = statCount + 1
-			sSec:NewTextBox(st.Name, "set value", safe(function(v)
-				if not st.Parent then say("stat gone") return end
-				local n = tonumber(v)
-				if n then st.Value = n else st.Value = v end
-				say(st.Name .. " = " .. tostring(v))
-			end))
-		end
-	end
-	if statCount == 0 then sSec:NewLabel("no leaderstats here") end
-
-	-- WORLD
-	local xTab = Window:NewTab("World")
-	local xSec = xTab:NewSection("Destroy")
-	xSec:NewTextBox("Instance name", "Deletes workspace matches", safe(function(name)
-		if (name or "") == "" then say("need a name") return end
-		local n = 0
-		for _, d in ipairs(workspace:GetDescendants()) do
-			if d.Name:lower() == name:lower() then
-				if pcall(function() d:Destroy() end) then n = n + 1 end
-			end
-		end
-		say("deleted " .. n)
-	end))
-	xSec:NewButton("Doors / gates / fences", "Name heuristic", safe(function()
-		local n = 0
-		for _, d in ipairs(workspace:GetDescendants()) do
-			local ln = d.Name:lower()
-			if (ln:find("door") or ln:find("gate") or ln:find("fence"))
-				and (d:IsA("BasePart") or d:IsA("Model")) then
-				if pcall(function() d:Destroy() end) then n = n + 1 end
-			end
-		end
-		say("removed " .. n)
-	end))
-	local lookSec = xTab:NewSection("Visual")
-	lookSec:NewButton("Colour map", "Randomise workspace parts", safe(function()
-		local n = 0
-		for _, d in ipairs(workspace:GetDescendants()) do
-			if n > 5000 then break end
-			if d:IsA("BasePart") then
-				d.BrickColor = BrickColor.Random()
-				d.Reflectivity = math.random()
-				n = n + 1
-			end
-		end
-		say("mapped " .. n)
-	end))
-
-	-- GUN MODS (auto-detect)
-	local gTab = Window:NewTab("Gun Mods")
-	local gSec = gTab:NewSection("Auto-detect")
-	local mods = { AutoFire = false, FireRate = false, Spread = false, Damage = false, StoredAmmo = false, CurrentAmmo = false, ReloadTime = nil }
-	local VALUES = {
-		AutoFire = true, FireRate = 0.00001, Spread = 0,
-		Damage = 99999999999, StoredAmmo = 999999999999, CurrentAmmo = 999999999999,
-	}
-	local function applyMods()
-		eachGun(function(mod)
-			for k, v in pairs(VALUES) do if mods[k] then mod[k] = v end end
-			if mods.ReloadTime then mod.ReloadTime = mods.ReloadTime end
-		end)
-	end
-	loop("mods", applyMods)
-
-	for _, key in ipairs({ "AutoFire", "FireRate", "Spread", "Damage", "StoredAmmo", "CurrentAmmo" }) do
-		gSec:NewToggle(key, "", safe(function(v)
-			mods[key] = v
-			if v then
-				local n = eachGun(function(mod) mod[key] = VALUES[key] end)
-				say(n > 0 and (key .. " on " .. n) or "no GunStates tool")
-			end
-		end))
-	end
-	gSec:NewTextBox("ReloadTime", "e.g. 0.1", safe(function(v)
-		local n = tonumber(v)
-		if not n then say("not a number") return end
-		mods.ReloadTime = n
-		applyMods()
-		say("reload " .. n)
-	end))
-	if #gunStates() == 0 then gSec:NewLabel("no GunStates tool held right now") end
-
-	-- INFO
-	local iTab = Window:NewTab("Info")
-	local iSec = iTab:NewSection("Build")
-	iSec:NewLabel("place: " .. game.PlaceId)
-	iSec:NewLabel("exec: " .. tostring(identifyexecutor and identifyexecutor() or "unknown"))
-	iSec:NewLabel("writefile: " .. tostring(writefile ~= nil))
-	iSec:NewLabel("loadstring: " .. tostring(loadstring ~= nil))
-	iSec:NewLabel("gethui: " .. tostring(gethui ~= nil))
-
+	
+	-- Add more features as needed
+	-- Example: Fly Toggle
+	stateSec:NewToggle("Fly", "Press W/A/S/D to move", safe(function(v) S.fly = v end))
+	stateSec:NewKeybind("Fly Up", "Hold", Enum.KeyCode.E, safe(function() S.up = true end, function() S.up = false end))
+	stateSec:NewKeybind("Fly Down", "Hold", Enum.KeyCode.R, safe(function() S.down = true end, function() S.down = false end))
+	
+	-- Visuals
+	local visualTab = Window:NewTab("Visuals")
+	local visSec = visualTab:NewSection("Display")
+	visSec:NewToggle("Fullbright", "Always day", safe(function(v) setFullbright(v) end))
+	visSec:NewToggle("Anti-Void", "Prevent falling", safe(function(v) S.antiVoid = v end))
+	visSec:NewToggle("Click Teleport", "Click to TP", safe(function(v) S.clickTp = v end))
+	
+	-- Misc
+	local miscTab = Window:NewTab("Misc")
+	local miscSec = miscTab:NewSection("Actions")
+	miscSec:NewButton("Hop Server", safe(function() hop() end))
+	miscSec:NewButton("Give Tool (Example)", safe(function() giveToolByName("Sword") end))
+	
+	-- Update GUI tracking
 	adoptNew(before)
 end
 
--- ─── picker ───
-local Picker = Instance.new("ScreenGui")
-Picker.Name, Picker.ResetOnSpawn, Picker.DisplayOrder = "U_Picker", false, 200
-Picker.Parent = hostGui()
-genv.__U = Picker
-
-local function mk(c, p, par)
-	local o = Instance.new(c)
-	for k, v in pairs(p or {}) do o[k] = v end
-	if par then o.Parent = par end
-	return o
-end
-
-local Frame = mk("Frame", {
-	Position = UDim2.new(0, 8, 0, 80), Size = UDim2.fromOffset(150, 262),
-	BackgroundColor3 = Color3.fromRGB(20, 20, 20), BorderSizePixel = 0, ClipsDescendants = true,
-}, Picker)
-mk("UICorner", { CornerRadius = UDim.new(0, 4) }, Frame)
-local Bar = mk("Frame", { Size = UDim2.new(1, 0, 0, 22), BackgroundColor3 = Color3.fromRGB(12, 12, 12), BorderSizePixel = 0 }, Frame)
-mk("TextLabel", { Text = "  Universal", Size = UDim2.new(1, -26, 1, 0), Position = UDim2.fromOffset(6, 0), BackgroundTransparency = 1, TextColor3 = Color3.fromRGB(240, 240, 240), Font = Enum.Font.SourceSansBold, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left }, Bar)
-local BtnX = mk("TextButton", { Text = "x", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -4, 0, 2), Size = UDim2.fromOffset(18, 18), BackgroundColor3 = Color3.fromRGB(40, 40, 40), TextColor3 = Color3.fromRGB(235, 235, 235), Font = Enum.Font.SourceSansBold, TextSize = 12, BorderSizePixel = 0 }, Bar)
-mk("UICorner", { CornerRadius = UDim.new(0, 3) }, BtnX)
-local List = mk("ScrollingFrame", { Size = UDim2.new(1, -10, 1, -74), Position = UDim2.fromOffset(5, 26), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y }, Frame)
-mk("UIListLayout", { Padding = UDim.new(0, 2) }, List)
-local StatusLbl = mk("TextLabel", { Text = "pick a theme", Size = UDim2.new(1, -10, 0, 26), Position = UDim2.new(0, 5, 1, -48), BackgroundColor3 = Color3.fromRGB(12, 12, 12), TextColor3 = Color3.fromRGB(150, 150, 150), Font = Enum.Font.Code, TextSize = 9, TextWrapped = true, BorderSizePixel = 0 }, Frame)
-say = function(s) StatusLbl.Text = tostring(s) end
-local Reopen = mk("TextButton", { Text = "MENU", Size = UDim2.fromOffset(44, 22), Position = UDim2.new(0, 8, 0, 52), BackgroundColor3 = Color3.fromRGB(20, 20, 20), TextColor3 = Color3.fromRGB(230, 230, 230), Font = Enum.Font.SourceSansBold, TextSize = 10, BorderSizePixel = 0, Visible = false }, Picker)
-local Rebuild = mk("TextButton", { Text = "Rebuild", Size = UDim2.new(1, -10, 0, 20), Position = UDim2.new(0, 5, 1, -20), BackgroundColor3 = Color3.fromRGB(34, 34, 34), TextColor3 = Color3.fromRGB(200, 200, 200), Font = Enum.Font.SourceSans, TextSize = 11, BorderSizePixel = 0 }, Frame)
-
-local THEMES = { "LightTheme", "DarkTheme", "GrapeTheme", "BloodTheme", "Midnight", "Synapse", "Sentinel", "Serpent", "Ocean" }
-local lastTheme
-
-local function slide(hidden)
-	Frame:TweenPosition(hidden and UDim2.new(0, -162, 0, 80) or UDim2.new(0, 8, 0, 80), "Quad", 0.32, true)
-	Reopen.Visible = hidden
-end
-
-local busy = false
-local function pick(theme)
-	if busy then return end
-	busy, lastTheme = true, theme
-	say("loading " .. theme)
-	slide(true)
-	task.wait(0.34)
-	local ok, err = pcall(buildMenu, theme)
-	busy = false
-	if ok then say(theme .. " ready") else say("FAIL: " .. tostring(err)) slide(false) end
-end
-
-for _, theme in ipairs(THEMES) do
-	local b = mk("TextButton", { Text = theme:gsub("Theme", ""), Size = UDim2.new(1, 0, 0, 22), BackgroundColor3 = Color3.fromRGB(30, 30, 30), TextColor3 = Color3.fromRGB(235, 235, 235), Font = Enum.Font.SourceSansBold, TextSize = 12, BorderSizePixel = 0 }, List)
-	mk("UICorner", { CornerRadius = UDim.new(0, 3) }, b)
-	b.MouseButton1Click:Connect(function() pick(theme) end)
-end
-
-Rebuild.MouseButton1Click:Connect(function() if lastTheme then pick(lastTheme) end end)
-Reopen.MouseButton1Click:Connect(function() slide(false) end)
-BtnX.MouseButton1Click:Connect(function()
-	for k in pairs(running) do running[k] = nil end
-	setFullbright(false)
-	if bv then bv:Destroy() end
-	if clickConn then clickConn:Disconnect() end
-	killMenus()
-	Picker:Destroy()
-	genv.__U = nil
-end)
-
-do
-	local on, sp, sf = false, nil, nil
-	Bar.InputBegan:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
-			on, sp, sf = true, i.Position, Frame.Position
-		end
-	end)
-	UIS.InputChanged:Connect(function(i)
-		if not on then return end
-		if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement then
-			local d = i.Position - sp
-			Frame.Position = UDim2.new(sf.X.Scale, sf.X.Offset + d.X, sf.Y.Scale, sf.Y.Offset + d.Y)
-		end
-	end)
-	UIS.InputEnded:Connect(function(i)
-		if on and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1) then on = false end
-	end)
-end
-
-say("v1 loaded")
+-- Initial load with default theme
+buildMenu("Fluxus")
